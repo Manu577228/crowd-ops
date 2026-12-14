@@ -1,0 +1,5 @@
+// Convert local calendar midnight to UTC for a venue, independent of browser timezone.
+function parts(time,zone){return Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).formatToParts(time).map(p=>[p.type,Number(p.value)]));}
+function midnight(y,m,d,zone){const target=Date.UTC(y,m-1,d);let guess=target;for(let i=0;i<5;i++){const p=parts(guess,zone);const offset=Date.UTC(p.year,p.month-1,p.day,p.hour,p.minute,p.second)-guess;const next=target-offset;if(next===guess)return next;guess=next;}return guess;}
+export function dayRanges(zone,now=Date.now()){const p=parts(now,zone);const start=midnight(p.year,p.month,p.day,zone);const prev=midnight(p.year,p.month,p.day-1,zone);return {today:{fromUtc:start,toUtc:now},yesterday:{fromUtc:prev,toUtc:start-1}};}
+export function comparison(current,previous){if(!Number.isFinite(previous)||previous===0)return 'Previous-day comparison unavailable';const change=(current-previous)/previous*100;return `${change>0?'+':''}${change.toFixed(1)}% vs yesterday`;}

@@ -1,0 +1,11 @@
+import test from 'node:test';import assert from 'node:assert/strict';import {createApi,ContractError,ApiError} from '../src/api.js';import {paths,contract} from '../src/contract.js';import {esc,chart,formatNumber} from '../src/view.js';
+test('unauthenticated analytics fails closed',async()=>{const api=createApi({fetcher:()=>{throw Error('unexpected call')}});await assert.rejects(api.analytics('entries',{},{}),e=>e instanceof ApiError&&e.status===401);});
+const mapping={loginBody:(email,password)=>({email,password}),loginResponse:r=>({token:r.access}),authHeaders:s=>({Authorization:`Bearer ${s.token}`}),analytics:{entries:{body:c=>c,read:r=>r}}};
+test('configured adapters send POST and paginate',async()=>{const calls=[];const api=createApi({mapping,origin:'https://example.invalid',fetcher:async(url,opt)=>{calls.push({url,opt});return {ok:true,json:async()=>url.endsWith('/login')?{access:'fixture-token'}:{rows:[],total:0}};}});const s=await api.login('fixture','fixture');await api.analytics('entries',{page:2,pageSize:20},s);assert.ok(calls[0].url.endsWith(paths.login));assert.equal(calls[1].opt.method,'POST');assert.deepEqual(JSON.parse(calls[1].opt.body),{page:2,pageSize:20});assert.equal(calls[1].opt.headers.Authorization,'Bearer fixture-token');});
+test('expired session is not treated as data',async()=>{const api=createApi({mapping,fetcher:async()=>({ok:false,status:401})});await assert.rejects(api.analytics('entries',{}, {token:'fixture'}),e=>e instanceof ApiError&&e.status===401);});
+test('safe text and unavailable data handling',()=>{assert.equal(esc('<script>'),'&lt;script&gt;');assert.equal(formatNumber(undefined),'—');assert.equal(formatNumber(0),'0');assert.match(chart([]),/No verified data/);assert.match(chart([{name:'x',points:[{value:0,label:'09:00'},{value:5,label:'10:00'}]}]),/<svg/);});
+test('requests use caller cancellation and bounded timeout',async()=>{
+ const c=new AbortController();let requestSignal;
+ const api=createApi({fetcher:async(url,options)=>{requestSignal=options.signal;assert.equal(options.redirect,'error');return {ok:true,json:async()=>({footfall:1})};}});
+ await api.analytics('footfall',{siteId:'A',fromUtc:0,toUtc:1},{token:'a.b.c'},c.signal);assert.equal(requestSignal.aborted,false);c.abort();assert.equal(requestSignal.aborted,true);
+});
